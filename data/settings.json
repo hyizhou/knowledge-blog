@@ -1,0 +1,36 @@
+{
+  "site": {
+    "name": "知识博客",
+    "description": "基于 Obsidian 工作流的个人知识博客",
+    "author": "知识博客",
+    "url": "https://example.com"
+  },
+  "social": {
+    "github": "",
+    "twitter": "",
+    "email": "",
+    "weibo": "",
+    "zhihu": ""
+  },
+  "theme": {
+    "defaultMode": "system",
+    "primaryColor": "#475569",
+    "accentColor": "#F1F5F9",
+    "fontFamily": "system-ui"
+  },
+  "posts": {
+    "pageSize": 12,
+    "showReadingTime": true,
+    "showModifiedDate": false,
+    "enableComments": false
+  },
+  "seo": {
+    "robots": "allow",
+    "ogImage": "/og-image.png"
+  },
+  "code": {
+    "theme": "auto",
+    "showLineNumbers": true,
+    "showMacWindow": true
+  }
+}

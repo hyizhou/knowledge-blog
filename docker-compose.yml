@@ -1,0 +1,26 @@
+# Docker Compose 配置文件
+# 用于本地开发和生产部署
+# 服务端口 3000，由外部 nginx 反向代理
+
+services:
+  blog:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: knowledge-blog
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+    volumes:
+      # 挂载 content 目录，便于直接更新 Markdown 文件
+      - ./content:/app/content
+      # 挂载数据库目录（SQLite 数据文件）
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
