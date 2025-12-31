@@ -1,6 +1,6 @@
 /**
  * 文章列表页 - 推荐视图 + 侧栏筛选
- * - 默认显示"推荐"（目录分组视图）
+ * - 默认显示"推荐"（系列视图）
  * - 选择年份/标签后显示筛选结果（平铺网格）
  */
 'use client'
@@ -20,10 +20,10 @@ const posts = allPosts
   .filter((post) => !post.draft)
   .sort((a, b) => b.date.getTime() - a.date.getTime())
 
-// 按目录分组
+// 按系列分组
 const { rootPosts, groups } = groupByDirectory(posts)
 
-// 每个分组内的文章也按日期排序
+// 每个系列内的文章也按日期排序
 for (const [dir, group] of groups.entries()) {
   groups.set(dir, {
     ...group,
@@ -211,7 +211,7 @@ export default function BlogPage() {
 
           {/* ========== 主内容区 ========== */}
           <div className="flex-1">
-            {/* 推荐模式：目录分组显示 */}
+            {/* 推荐模式：系列视图 */}
             {!hasFilter && (
               <>
                 {posts.length === 0 ? (
@@ -244,7 +244,7 @@ export default function BlogPage() {
                       </section>
                     )}
 
-                    {/* 目录分组 */}
+                    {/* 系列列表 */}
                     {Array.from(groups.entries()).map(([dir, group]) => (
                       <section key={dir}>
                         <Link
