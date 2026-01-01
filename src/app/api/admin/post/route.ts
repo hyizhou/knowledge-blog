@@ -8,10 +8,19 @@ import { readFile, writeFile, unlink, mkdir } from 'fs/promises'
 import { revalidatePath } from 'next/cache'
 import { existsSync } from 'fs'
 import { join } from 'path'
-import { extractLinks } from '@/lib/markdown/extract-links'
+import { extractLinks, setPublishedSlugs, normalizePath } from '@/lib/bi-directional-links'
 import { parseFrontMatter, buildFullContent } from '@/lib/markdown/front-matter'
+import { allPosts } from '.content-collections/generated'
 
 const CONTENT_DIR = join(process.cwd(), 'content', 'blog')
+
+// 确保 publishedSlugs 已设置（用于链接解析）
+function ensurePublishedSlugs() {
+  const slugs = allPosts
+    .filter((p) => !p.draft)
+    .map((p) => normalizePath(p._meta.path))
+  setPublishedSlugs(slugs)
+}
 
 // 通用 ISR 重新验证路径
 function revalidateAll() {
@@ -66,11 +75,12 @@ export async function POST(request: Request) {
     const fullContent = buildFullContent(frontMatter, content)
     await writeFile(filePath, fullContent, 'utf-8')
 
-    // 更新链接关系数据库
-    const { updatePostLinks } = await import('@/lib/db/queries')
-    const links = extractLinks(fullContent)
-    updatePostLinks(slug, links.wikiLinks, 'wiki')
-    updatePostLinks(slug, links.embedLinks, 'embed')
+    // 更新链接关系数据库（带上下文和锚点）
+    ensurePublishedSlugs()
+    const { updateLinks } = await import('@/lib/bi-directional-links')
+    const links = extractLinks(fullContent, slug)
+    updateLinks(slug, links.wikiLinks, 'wiki')
+    updateLinks(slug, links.embedLinks, 'embed')
 
     revalidateAll()
     return NextResponse.json({ success: true, slug })
@@ -98,11 +108,12 @@ export async function PUT(request: Request) {
     const fullContent = buildFullContent(frontMatter, content)
     await writeFile(filePath, fullContent, 'utf-8')
 
-    // 更新链接关系数据库
-    const { updatePostLinks } = await import('@/lib/db/queries')
-    const links = extractLinks(fullContent)
-    updatePostLinks(slug, links.wikiLinks, 'wiki')
-    updatePostLinks(slug, links.embedLinks, 'embed')
+    // 更新链接关系数据库（带上下文和锚点）
+    ensurePublishedSlugs()
+    const { updateLinks } = await import('@/lib/bi-directional-links')
+    const links = extractLinks(fullContent, slug)
+    updateLinks(slug, links.wikiLinks, 'wiki')
+    updateLinks(slug, links.embedLinks, 'embed')
 
     revalidateAll()
     return NextResponse.json({ success: true, slug })

@@ -1,78 +1,67 @@
+/**
+ * Markdown 渲染 - Wiki 链接插件
+ * 将 [[Link]] 语法转换为 HTML
+ *
+ * 依赖 bi-directional-links/resolver 处理链接解析
+ * 注意：直接导入 resolver.ts 避免 storage.ts 的数据库依赖
+ */
+
 import { visit } from 'unist-util-visit'
 import type { Plugin } from 'unified'
-import type { Root, Text, Parent } from 'mdast'
+import type { Root, Text, Parent, Link, Html } from 'mdast'
+import {
+  resolveWikiLink,
+  setPublishedSlugs,
+  linkExists,
+  type LinkResolver,
+} from '@/lib/bi-directional-links/resolver'
 
-// 已发布文章 slug 集合
-let publishedSlugs = new Set<string>()
+// ============================================================================
+// 状态管理
+// ============================================================================
 
-// 当前文件路径（用于解析相对链接）
+/** 当前文件路径 */
 let currentFilePath = ''
 
-// 规范化路径：反斜杠转正斜杠
-function normalizePath(path: string): string {
-  return path.replace(/\\/g, '/')
-}
+/** 链接计数器（用于生成唯一锚点） */
+let linkIndex = 0
 
-export function setPublishedSlugs(slugs: string[]) {
-  publishedSlugs = new Set(slugs.map(normalizePath))
-}
+// ============================================================================
+// 配置函数
+// ============================================================================
 
+/**
+ * 设置当前文件路径
+ */
 export function setCurrentFilePath(path: string) {
   currentFilePath = path
+  linkIndex = 0
 }
 
 /**
- * 解析 Wiki 链接，兼容 Obsidian 写法
- * 优先级：当前目录 → 根目录 → 全局文件名匹配
- * @returns 解析后的 slug
+ * 生成链接锚点 ID
  */
-export function resolveWikiLink(link: string): string {
-  // 去掉 .md 后缀
-  const resolved = link.replace(/\.md$/, '')
-
-  // 完整路径直接返回
-  if (resolved.includes('/')) {
-    return resolved
-  }
-
-  // 当前目录查找
-  if (currentFilePath) {
-    const currentDir = currentFilePath.split('/').slice(0, -1).join('/')
-    if (currentDir) {
-      const withCurrentDir = `${currentDir}/${resolved}`
-      if (publishedSlugs.has(withCurrentDir)) {
-        return withCurrentDir
-      }
-    }
-  }
-
-  // 根目录查找
-  if (publishedSlugs.has(resolved)) {
-    return resolved
-  }
-
-  // 全局文件名匹配
-  for (const slug of publishedSlugs) {
-    const fileName = slug.split('/').pop()
-    if (fileName === resolved) {
-      return slug
-    }
-  }
-
-  // 未找到，返回原始值
-  return resolved
+function generateLinkId(): string {
+  const id = `${currentFilePath}-link-${linkIndex}`
+  linkIndex++
+  return id
 }
 
+// ============================================================================
+// Remark 插件
+// ============================================================================
+
 export const remarkWikiLinks: Plugin<[], Root> = () => (tree) => {
+  // 匹配 [[Link]] 和 [[Link|Alias]]，不匹配 ![[...]]（嵌入链接由 remark-embed 处理）
+  const wikiLinkRegex = /\[\[([^\]|]+)(\|([^\]]+))?\]\]/g
+
   visit(tree, 'text', (node: Text, index, parent) => {
     if (!parent || index === undefined) return
 
-    const wikiLinkRegex = /\[\[([^\]|]+)(\|([^\]]+))?\]\]/g
     const matches = Array.from(node.value.matchAll(wikiLinkRegex))
-
     if (matches.length === 0) return
 
-    const newNodes: Array<Text | { type: string; data: any; children: any[] }> = []
+    const newNodes: Array<Text | Link | Html> = []
     let lastIndex = 0
 
     for (const match of matches) {
@@ -88,28 +77,41 @@ export const remarkWikiLinks: Plugin<[], Root> = () => (tree) => {
         })
       }
 
+      // 使用 bi-directional-links 模块解析链接
       const resolvedLink = resolveWikiLink(link)
-      const exists = publishedSlugs.has(resolvedLink)
+      const exists = linkExists(resolvedLink)
       const displayText = alias || link
 
+      // 所有链接都调用 generateLinkId()，确保索引与提取时一致
+      const anchorId = generateLinkId()
+
       if (exists) {
-        // 存在的链接
-        newNodes.push({
+        // 存在的链接 → 蓝色可点击 + 锚点 ID
+        const linkNode: Link = {
           type: 'link',
           url: `/blog/${resolvedLink}`,
           data: {
             hProperties: {
-              className: ['internal-link', 'text-blue-600', 'dark:text-blue-400', 'hover:underline'],
+              id: anchorId,
+              className: [
+                'internal-link',
+                'text-blue-600',
+                'dark:text-blue-400',
+                'hover:underline',
+              ],
+              'data-link': resolvedLink,
             },
           },
           children: [{ type: 'text', value: displayText }],
-        })
+        }
+        newNodes.push(linkNode)
       } else {
-        // 不存在的链接
-        newNodes.push({
+        // 不存在的链接 → 灰色虚线（无锚点 ID）
+        const htmlNode: Html = {
           type: 'html',
           value: `<span class="link-unresolved text-zinc-400 dark:text-zinc-600 border-b border-dashed border-zinc-300 dark:border-zinc-700 cursor-not-allowed" title="该笔记尚未发布">${displayText}</span>`,
-        })
+        }
+        newNodes.push(htmlNode)
       }
 
       lastIndex = matchEnd
@@ -126,3 +128,6 @@ export const remarkWikiLinks: Plugin<[], Root> = () => (tree) => {
     ;(parent as Parent).children.splice(index, 1, ...newNodes)
   })
 }
+
+// 重新导出 bi-directional-links/resolver 的函数（避免加载 storage.ts）
+export { setPublishedSlugs, resolveWikiLink, LinkResolver } from '@/lib/bi-directional-links/resolver'

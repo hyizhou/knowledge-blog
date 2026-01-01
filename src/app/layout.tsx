@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from 'next/font/google'
 import './globals.css'
 import { AdminLayout } from '@/components/admin/AdminLayout'
 import { Analytics } from '@/components/Analytics'
+import { LinkInitializer } from '@/components/LinkInitializer'
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -38,6 +39,7 @@ export default function RootLayout({
       >
         <AdminLayout>{children}</AdminLayout>
         <Analytics />
+        <LinkInitializer />
       </body>
     </html>
   )

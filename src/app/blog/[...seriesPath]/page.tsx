@@ -21,12 +21,13 @@ import { notFound } from 'next/navigation'
 import Image from 'next/image'
 import { formatDate } from '@/lib/utils'
 import { compileMarkdown, setEmbedData } from '@/lib/markdown'
-import { BacklinksSidebar } from '@/components/BacklinksSidebar'
+import { BacklinksSidebar, type Backlink } from '@/components/BacklinksSidebar'
 import { TableOfContents } from '@/components/TableOfContents'
 import { ReadingProgressBar } from '@/components/ReadingProgressBar'
 import { PostViews } from '@/components/PostViews'
 import { extractTocFromHtml } from '@/lib/utils/toc'
 import { normalizePath, getDirectoryMeta, getDirectoryContent } from '@/lib/utils/directory'
+import { getBacklinks } from '@/lib/bi-directional-links'
 
 // ============================================================================
 // 站点配置
@@ -215,9 +216,8 @@ export default async function SeriesPage({
     })
 
     const toc = extractTocFromHtml(html)
-    const backlinks = allPosts
-      .filter((p) => !p.draft && p.outboundLinks?.includes(pathStr))
-      .map((p) => ({ title: p.title, slug: normalizePath(p._meta.path) }))
+    // 从数据库获取反向链接（带上下文和锚点）
+    const backlinks = getBacklinks(pathStr) as Backlink[]
 
     return (
       <>

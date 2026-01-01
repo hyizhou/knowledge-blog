@@ -39,10 +39,12 @@ CREATE TABLE IF NOT EXISTS post_links (
   source_slug TEXT NOT NULL,        -- 源文章 slug
   target_slug TEXT NOT NULL,        -- 目标文章 slug（被链接的文章）
   link_type TEXT DEFAULT 'wiki',    -- 链接类型: wiki, embed
+  context TEXT,                     -- 引用上下文（链接位置周围的文字）
+  link_index INTEGER DEFAULT 0,     -- 链接在源文章中的序号（用于生成唯一锚点）
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   -- 唯一约束：同一源文章到同一目标文章的同一类型链接只能有一条记录
-  UNIQUE(source_slug, target_slug, link_type)
+  UNIQUE(source_slug, target_slug, link_type, link_index)
 );
 
 -- ============================================

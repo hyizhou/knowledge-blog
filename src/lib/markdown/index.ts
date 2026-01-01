@@ -10,7 +10,7 @@ import remarkRehype from 'remark-rehype'
 import { remarkWikiLinks, setPublishedSlugs, setCurrentFilePath, resolveWikiLink } from './remark-wiki-links'
 import { remarkHighlight } from './remark-highlight'
 import { remarkCallout } from './remark-callout'
-import { remarkEmbed, setEmbedData, setEmbedResolver } from './remark-embed'
+import { remarkEmbed, setEmbedData, setEmbedResolver, setCurrentEmbedPath } from './remark-embed'
 import { remarkFootnotes } from './remark-footnotes'
 import { rehypeSlug } from './rehype-slug'
 
@@ -36,9 +36,10 @@ export async function compileMarkdown(
     setPublishedSlugs(publishedSlugs)
   }
 
-  // 设置当前文件路径（用于解析相对链接）
+  // 设置当前文件路径（用于解析相对链接和生成锚点 ID）
   if (currentPath) {
     setCurrentFilePath(currentPath)
+    setCurrentEmbedPath(currentPath)
   }
 
   // 提取双向链接

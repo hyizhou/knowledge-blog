@@ -950,17 +950,32 @@ export interface PostLink {
   source_slug: string
   target_slug: string
   link_type: string
+  context?: string
+  anchor_id?: string
+  link_index?: number
   created_at: string
   updated_at: string
 }
 
 /**
- * 反向链接（带文章标题）
+ * 反向链接（带文章标题和上下文）
  */
 export interface Backlink {
   slug: string
   title: string
-  link_type: string
+  linkType: string
+  context?: string
+  anchorId?: string
+}
+
+/**
+ * 带上下文的链接（用于更新数据库）
+ */
+export interface LinkWithContext {
+  target: string
+  context?: string
+  anchorId?: string
+  index: number
 }
 
 /**
@@ -983,7 +998,7 @@ export function updatePostLinks(
   // 插入新的链接关系
   if (targets.length > 0) {
     const insert = db.prepare(
-      `INSERT OR REPLACE INTO post_links (source_slug, target_slug, link_type, updated_at)
+      `INSERT INTO post_links (source_slug, target_slug, link_type, updated_at)
        VALUES (?, ?, ?, CURRENT_TIMESTAMP)`
     )
 
@@ -998,21 +1013,73 @@ export function updatePostLinks(
 }
 
 /**
+ * 更新文章的链接关系（带上下文和锚点）
+ * @param sourceSlug 源文章 slug
+ * @param linksWithContext 带上下文的链接数组
+ * @param linkType 链接类型 ('wiki' | 'embed')
+ */
+export function updatePostLinksWithContext(
+  sourceSlug: string,
+  linksWithContext: LinkWithContext[],
+  linkType: string = 'wiki'
+): void {
+  const db = getDb()
+
+  // 先删除该文章的旧链接关系
+  db.prepare('DELETE FROM post_links WHERE source_slug = ? AND link_type = ?')
+    .run(sourceSlug, linkType)
+
+  // 插入新的链接关系（带上下文）
+  if (linksWithContext.length > 0) {
+    const insert = db.prepare(
+      `INSERT INTO post_links (source_slug, target_slug, link_type, context, anchor_id, link_index, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+    )
+
+    const insertMany = db.transaction((links: LinkWithContext[]) => {
+      for (const link of links) {
+        insert.run(sourceSlug, link.target, linkType, link.context || null, link.anchorId || null, link.index)
+      }
+    })
+
+    insertMany(linksWithContext)
+  }
+}
+
+/**
  * 获取文章的反向链接
  * @param targetSlug 目标文章 slug
  */
 export function getBacklinks(targetSlug: string): Backlink[] {
   const db = getDb()
 
+  // 检查 post_links 表是否存在
+  const tableExists = db
+    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='post_links'")
+    .get() as { name: string } | undefined
+
+  if (!tableExists) {
+    // 表不存在，返回空数组
+    return []
+  }
+
+  // 检查表是否有数据
+  const count = db.prepare('SELECT COUNT(*) as count FROM post_links').get() as { count: number }
+  if (count.count === 0) {
+    // 表是空的，返回空数组
+    return []
+  }
+
   return db
     .prepare(
       `SELECT DISTINCT
         pl.source_slug as slug,
-        pl.link_type,
-        COALESCE(p.title, ph.title, pl.source_slug) as title
+        pl.link_type as linkType,
+        pl.context as context,
+        pl.anchor_id as anchorId,
+        COALESCE(p.title, pl.source_slug) as title
        FROM post_links pl
        LEFT JOIN page_views p ON p.path = '/blog/' || pl.source_slug
-       LEFT JOIN upload_history ph ON ph.path = 'blog/' || pl.source_slug
        WHERE pl.target_slug = ?
        ORDER BY pl.link_type, title`
     )

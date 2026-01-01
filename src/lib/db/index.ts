@@ -5,6 +5,7 @@
 import Database from 'better-sqlite3'
 import { join } from 'path'
 import { readFileSync, mkdirSync, existsSync } from 'fs'
+import { migrateLinkTable } from '@/lib/bi-directional-links'
 
 // 数据库文件路径
 const DB_DIR = join(process.cwd(), 'data')
@@ -69,10 +70,32 @@ function initSchema() {
       } else {
         throw new Error(`Schema 文件不存在: ${SCHEMA_PATH}`)
       }
+    } else {
+      // 数据库已存在，检查是否需要迁移
+      migrateSchema()
     }
   } catch (error) {
     console.error('❌ 数据库表结构初始化失败:', error)
     throw error
+  }
+}
+
+/**
+ * 数据库迁移：添加新字段
+ */
+function migrateSchema() {
+  if (!db) return
+
+  try {
+    // 使用双链模块的迁移函数
+    const needsRebuild = migrateLinkTable()
+
+    if (needsRebuild) {
+      // 标记需要重建链接
+      ;(globalThis as any).needsLinkRebuild = true
+    }
+  } catch (error) {
+    console.error('⚠️ 数据库迁移警告:', error)
   }
 }
 

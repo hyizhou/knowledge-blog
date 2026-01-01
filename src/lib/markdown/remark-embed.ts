@@ -1,6 +1,6 @@
 import { visit } from 'unist-util-visit'
 import type { Plugin } from 'unified'
-import type { Root, Parent, Paragraph, Text } from 'mdast'
+import type { Root, Parent, Paragraph, Text, Html } from 'mdast'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
@@ -22,8 +22,18 @@ type PostData = {
 let allPosts: Map<string, PostData> = new Map()
 const MAX_DEPTH = 3
 
+// 当前文件路径（用于生成锚点 ID）
+let currentFilePath = ''
+let embedLinkIndex = 0
+
 export function setEmbedData(posts: PostData[]) {
   allPosts = new Map(posts.map((p) => [p.slug, p]))
+}
+
+// 设置当前文件路径并重置索引
+export function setCurrentEmbedPath(path: string) {
+  currentFilePath = path
+  embedLinkIndex = 0
 }
 
 // 导入 resolveWikiLink 复用路径解析逻辑
@@ -31,6 +41,13 @@ let resolveWikiLink: (link: string) => string = () => ''
 
 export function setEmbedResolver(resolver: (link: string) => string) {
   resolveWikiLink = resolver
+}
+
+// 生成嵌入链接的锚点 ID
+function generateEmbedAnchorId(): string {
+  const id = `${currentFilePath}-link-${embedLinkIndex}`
+  embedLinkIndex++
+  return id
 }
 
 // 递归深度追踪（使用 WeakMap 或基于节点追踪）
@@ -61,7 +78,7 @@ export const remarkEmbed: Plugin<[], Root> = () => {
         const embedRegex = /!\[\[([^\]]+)\]\]/g
         if (!embedRegex.test(node.value)) return
 
-        const newNodes: Array<Text | { type: string; value: string }> = []
+        const newNodes: Array<Text | Html> = []
         let lastIndex = 0
 
         for (const match of node.value.matchAll(embedRegex)) {
@@ -144,16 +161,24 @@ export const remarkEmbed: Plugin<[], Root> = () => {
     if (pendingEmbeds.length === 0) return
 
     // 第二步：解析所有 embed 目标，获取 HTML
-    const embedHtmlCache = new Map<string, string>()
+    type EmbedHtml = {
+      html: string
+      anchorId?: string
+    }
+
+    const embedHtmlCache = new Map<string, EmbedHtml>()
 
     for (const { matches } of pendingEmbeds) {
       for (const match of matches) {
         if (match.isImage) {
-          // 图片直接生成 HTML
+          // 图片直接生成 HTML（无锚点 ID，因为图片不是反向链接目标）
           const html = `<img src="/assets/${match.target}" alt="${match.target}" class="rounded-lg my-4 max-w-full h-auto" loading="lazy" />`
-          embedHtmlCache.set(match.fullMatch, html)
+          embedHtmlCache.set(match.fullMatch, { html })
         } else if (!embedHtmlCache.has(match.fullMatch)) {
-          // 笔记嵌入 - 复用 wiki-links 的路径解析
+          // 笔记嵌入 - 生成锚点 ID
+          const anchorId = generateEmbedAnchorId()
+
+          // 复用 wiki-links 的路径解析
           const resolvedSlug = resolveWikiLink(match.target)
           const postData = allPosts.get(resolvedSlug)
 
@@ -161,7 +186,7 @@ export const remarkEmbed: Plugin<[], Root> = () => {
             // 找到目标文章，递归处理
             const subProcessor = createSubProcessor()
             const result = await subProcessor.process(postData.content)
-            const html = `<div class="embedded-note my-6 p-5 border border-[var(--border)] rounded-lg bg-[var(--muted)]/50">
+            const html = `<div id="${anchorId}" class="embedded-note my-6 p-5 border border-[var(--border)] rounded-lg bg-[var(--muted)]/50">
               <div class="flex items-center gap-2 mb-3 pb-2 border-b border-[var(--border)]">
                 <span class="text-lg">📄</span>
                 <span class="text-sm font-medium text-[var(--muted-foreground)]">嵌入自: ${postData.title || match.target}</span>
@@ -171,16 +196,16 @@ export const remarkEmbed: Plugin<[], Root> = () => {
                 ${String(result)}
               </div>
             </div>`
-            embedHtmlCache.set(match.fullMatch, html)
+            embedHtmlCache.set(match.fullMatch, { html, anchorId })
           } else {
-            // 未找到文章
+            // 未找到文章（无锚点 ID，因为反向链接不会指向不存在的嵌入）
             const html = `<div class="embedded-note-missing my-4 p-4 border border-dashed border-red-200 dark:border-red-800 rounded-lg bg-red-50 dark:bg-red-900/20">
               <div class="flex items-center gap-2 text-sm text-red-600 dark:text-red-400">
                 <span>❌</span>
                 <span>未找到笔记: <span class="font-mono">${match.target}</span></span>
               </div>
             </div>`
-            embedHtmlCache.set(match.fullMatch, html)
+            embedHtmlCache.set(match.fullMatch, { html })
           }
         }
       }
@@ -188,7 +213,7 @@ export const remarkEmbed: Plugin<[], Root> = () => {
 
     // 第三步：替换原始节点，保留 embed 前后的文本
     for (const { node, index, parent, matches } of pendingEmbeds) {
-      const newNodes: Array<Text | { type: string; value: string }> = []
+      const newNodes: Array<Text | Html> = []
       let lastIndex = 0
 
       // 按位置排序
@@ -204,11 +229,11 @@ export const remarkEmbed: Plugin<[], Root> = () => {
         }
 
         // embed 替换为 HTML
-        const html = embedHtmlCache.get(match.fullMatch)
-        if (html) {
+        const cached = embedHtmlCache.get(match.fullMatch)
+        if (cached) {
           newNodes.push({
             type: 'html',
-            value: html,
+            value: cached.html,
           })
         }
 
