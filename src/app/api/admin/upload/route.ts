@@ -6,7 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { writeFile, mkdir } from 'fs/promises'
-import { join, dirname } from 'path'
+import { join, dirname, normalize, resolve, sep } from 'path'
 import { existsSync } from 'fs'
 import { randomUUID } from 'crypto'
 import { parseFrontMatter, buildFullContent } from '@/lib/markdown/front-matter'
@@ -27,6 +27,56 @@ const HIDDEN_PATTERNS = [
 function shouldFilter(path: string): boolean {
   const segments = path.split(/[/\\]/)
   return segments.some((seg) => HIDDEN_PATTERNS.includes(seg))
+}
+
+/**
+ * 安全的文件名清理
+ * 移除危险字符，防止路径遍历攻击
+ */
+function sanitizeFileName(name: string): string {
+  // 移除路径分隔符和危险字符
+  return name
+    .replace(/[<>:"|?*\x00-\x1F]/g, '_')  // 替换危险字符
+    .replace(/^\.+/, '')                    // 移除开头的点
+    .substring(0, 255)                      // 限制文件名长度
+}
+
+/**
+ * 验证并构建安全的文件路径
+ * 防止路径遍历攻击，确保最终路径在允许的基础目录内
+ * @param userPath 用户提供的路径
+ * @param baseDir 允许的基础目录（绝对路径）
+ * @returns 安全的绝对路径
+ * @throws {Error} 如果路径不安全则抛出异常
+ */
+function validateAndResolvePath(userPath: string, baseDir: string): string {
+  // 1. 规范化路径（处理 ../ 和 ./）
+  const normalized = normalize(userPath)
+
+  // 2. 检查是否包含路径遍历尝试
+  if (normalized.includes('..') || normalized.startsWith('/')) {
+    throw new Error(`非法路径: ${userPath}`)
+  }
+
+  // 3. 分割路径段并清理每一层
+  const segments = normalized.split(/[/\\]/).map(sanitizeFileName)
+
+  // 4. 重新构建路径
+  const safeRelativePath = segments.join(sep)
+
+  // 5. 解析为绝对路径
+  const resolvedPath = resolve(baseDir, safeRelativePath)
+
+  // 6. 验证最终路径是否在基础目录内（防止符号链接攻击）
+  const normalizedBase = normalize(baseDir)
+  const normalizedResolved = normalize(resolvedPath)
+
+  if (!normalizedResolved.startsWith(normalizedBase + sep) &&
+      normalizedResolved !== normalizedBase) {
+    throw new Error(`路径遍历检测: ${userPath}`)
+  }
+
+  return resolvedPath
 }
 
 export async function POST(request: NextRequest) {
@@ -71,10 +121,14 @@ export async function POST(request: NextRequest) {
 
         const fullContent = buildFullContent(frontMatter, bodyContent)
 
-        // 构建目标路径
-        const targetPath = relativePath === fileName
-          ? join(contentDir, 'blog', fileName)
-          : join(contentDir, 'blog', ...relativePath.split('/'))
+        // 构建安全的相对路径（相对于 blog 目录）
+        const relativeToBlog = relativePath === fileName
+          ? fileName
+          : relativePath
+
+        // 使用安全验证函数解析完整路径
+        const blogDir = join(contentDir, 'blog')
+        const targetPath = validateAndResolvePath(relativeToBlog, blogDir)
 
         // 确保目录存在
         const targetDir = dirname(targetPath)
